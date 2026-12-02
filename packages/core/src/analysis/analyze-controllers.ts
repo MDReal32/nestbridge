@@ -9,6 +9,7 @@ import { createInterceptorAnalysis } from './create-interceptor-analysis';
 import { extractControllerDefinition } from './extract-controller-definition';
 import { findControllerClasses } from './find-controller-classes';
 import { openSourceFile } from './open-source-file';
+import { readInterceptorDeclarations } from './read-interceptor-declarations';
 import { clearParsedFileCache } from './resolve-type-declaration';
 
 export const analyzeControllers = (
@@ -17,9 +18,14 @@ export const analyzeControllers = (
 ): ControllerAnalysisResult => {
   const diagnostics: NestBridgeDiagnostic[] = [];
   const controllers: ControllerDefinition[] = [];
+  const interceptorDeclarations = readInterceptorDeclarations(
+    options.interceptorDeclarationFilePaths,
+  );
+  diagnostics.push(...interceptorDeclarations.diagnostics);
   const interceptors = createInterceptorAnalysis({
     bootstrapFilePath: options.bootstrapFilePath,
     diagnostics,
+    declarations: interceptorDeclarations.declarations,
   });
 
   clearParsedFileCache();
@@ -51,5 +57,10 @@ export const analyzeControllers = (
     }
   }
 
-  return { controllers, diagnostics, interceptorFiles: interceptors.contributingFiles() };
+  return {
+    controllers,
+    diagnostics,
+    interceptorFiles: interceptors.contributingFiles(),
+    interceptorDeclarations: interceptorDeclarations.declarations,
+  };
 };

@@ -8,6 +8,7 @@ export const writeControllerDeclarations = (
   controllers: readonly ControllerDefinition[],
   sourceRoot: string,
   resolvedOutputDir: string,
+  interceptorsDeclarationFilePath?: string,
 ) => {
   for (const controller of controllers) {
     const outputFilePath = mirroredDeclarationPath(
@@ -16,6 +17,11 @@ export const writeControllerDeclarations = (
       controller.sourceFile,
     );
     mkdirSync(dirname(outputFilePath), { recursive: true });
-    writeFileLocked(outputFilePath, generateControllerDeclaration(controller, outputFilePath));
+    writeFileLocked(
+      outputFilePath,
+      generateControllerDeclaration(controller, outputFilePath, {
+        interceptorsDeclarationFilePath,
+      }),
+    );
   }
 };

@@ -52,8 +52,12 @@ interceptors that apply to it (global `APP_INTERCEPTOR` providers, then
 `useGlobalInterceptors(...)` in the bootstrap file, then the controller's and
 the method's `@UseInterceptors`, outermost first). A method no interceptor
 reshapes has no `responseWrapper`. An interceptor that cannot be read gives an
-`unsupported-interceptor` diagnostic, once per interceptor, and its methods get
-a `responseWrapper` of `unknown`. `interceptorFiles` lists the files that took
+`unsupported-interceptor` diagnostic, once per interceptor, and it contributes
+`unknown` to the chain (so a route whose outermost interceptor is unsupported gets a
+`responseWrapper` of `unknown`). Interceptors named by an exported type alias in
+the files given as `interceptorDeclarationFilePaths` (`nestbridge.d.ts` and
+`nestbridge-env.d.ts`, read in that order) use that
+alias instead, and the result lists them as `interceptorDeclarations`. `interceptorFiles` lists the files that took
 part in that detection, so a watcher knows what to re-analyze. Message handlers
 and GraphQL resolvers are not wrapped yet. See the [repository
 README](../../README.md#auto-detected-response-shaping-interceptors) for the

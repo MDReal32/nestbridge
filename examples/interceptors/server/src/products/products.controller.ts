@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Inject, Param, Post, UseInterceptors } from '@nestjs/common';
+import { PaginationInterceptor } from '../pagination.interceptor';
 import { TimingInterceptor } from '../timing.interceptor';
 import type { CreateProductDto } from './product.dto';
 import { ProductsService } from './products.service';
@@ -9,6 +10,12 @@ export class ProductsController {
 
   @Get()
   findAll() {
+    return this.productsService.findAll();
+  }
+
+  @Get('page')
+  @UseInterceptors(PaginationInterceptor)
+  findPage() {
     return this.productsService.findAll();
   }
 

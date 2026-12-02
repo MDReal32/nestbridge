@@ -1,7 +1,9 @@
 import type { ClassDeclaration, MethodDeclaration, SourceFile } from 'typescript/unstable/ast';
 import type { NestBridgeDiagnostic } from '../diagnostics/nestbridge-diagnostic';
+import type { InterceptorDeclaration } from '../models/interceptor-declaration';
 import { UNRESOLVED_WRAPPED_RESULT_TYPE_SOURCE } from '../models/response-wrapper-substitution';
 import { analyzeInterceptorClass } from './analyze-interceptor-class';
+import type { ChainLink } from './chain-link';
 import { composeWrapperTypeSource } from './compose-wrapper-type-source';
 import type { ControllerInterceptors } from './controller-interceptors';
 import { createInterceptorDiagnostic } from './create-interceptor-diagnostic';
@@ -12,7 +14,8 @@ import type { InterceptorReference } from './interceptor-reference';
 import type { InterceptorRegistrations } from './interceptor-registrations';
 import type { InterceptorShape } from './interceptor-shape';
 import { locationOf } from './node-location';
-import { resolveClassDeclaration } from './resolve-type-declaration';
+import { PACKAGE_INTERCEPTOR_SHAPE } from './package-interceptor-shape';
+import { findImportSource, resolveClassOrigin } from './resolve-type-declaration';
 
 const REGISTRATION_SUBJECT = '(interceptors)';
 const INTERCEPT_MEMBER_NAME = 'intercept';
@@ -20,6 +23,7 @@ const INTERCEPT_MEMBER_NAME = 'intercept';
 export interface InterceptorAnalysisOptions {
   bootstrapFilePath?: string;
   diagnostics: NestBridgeDiagnostic[];
+  declarations?: readonly InterceptorDeclaration[];
 }
 
 /**
@@ -30,6 +34,9 @@ export interface InterceptorAnalysisOptions {
  */
 export const createInterceptorAnalysis = (options: InterceptorAnalysisOptions) => {
   const { bootstrapFilePath, diagnostics } = options;
+  const declarationsByName = new Map(
+    (options.declarations ?? []).map((declaration) => [declaration.name, declaration]),
+  );
   const contributingFiles = new Set<string>();
   const shapesByInterceptor = new Map<string, InterceptorShape | undefined>();
   let globalRegistrations: InterceptorRegistrations | undefined;
@@ -63,13 +70,17 @@ export const createInterceptorAnalysis = (options: InterceptorAnalysisOptions) =
   };
 
   const resolveShape = (reference: InterceptorReference) => {
-    const resolved = resolveClassDeclaration(
+    const origin = resolveClassOrigin(
       reference.className,
       reference.sourceFile,
       reference.filePath,
     );
 
-    if (resolved === undefined) {
+    if (origin.kind === 'package') {
+      return PACKAGE_INTERCEPTOR_SHAPE;
+    }
+
+    if (origin.kind === 'unresolved') {
       const location = locationOf(reference.sourceFile, reference.node);
       const referenceKey = `${reference.filePath}:${location.line}:${location.column}`;
 
@@ -81,6 +92,7 @@ export const createInterceptorAnalysis = (options: InterceptorAnalysisOptions) =
       return undefined;
     }
 
+    const { resolved } = origin;
     contributingFiles.add(resolved.filePath);
     const interceptorKey = `${resolved.filePath}#${resolved.classDeclaration.name?.text}`;
 
@@ -107,6 +119,21 @@ export const createInterceptorAnalysis = (options: InterceptorAnalysisOptions) =
     const shape = analysis.ok ? analysis.shape : undefined;
     shapesByInterceptor.set(interceptorKey, shape);
     return shape;
+  };
+
+  const exportedNameOf = (reference: InterceptorReference) =>
+    findImportSource(reference.sourceFile, reference.className)?.importedName ??
+    reference.className;
+
+  const resolveLink = (reference: InterceptorReference): ChainLink => {
+    const declaration = declarationsByName.get(exportedNameOf(reference));
+
+    if (declaration !== undefined) {
+      return { kind: 'declared', declaration };
+    }
+
+    const shape = resolveShape(reference);
+    return shape === undefined ? { kind: 'unknown' } : { kind: 'shape', shape };
   };
 
   const readGlobalRegistrations = () => {
@@ -146,20 +173,13 @@ export const createInterceptorAnalysis = (options: InterceptorAnalysisOptions) =
       methodRegistrations.problems.forEach(reportRegistrationProblem);
 
       const chain = [readGlobalRegistrations(), readControllerRegistrations(), methodRegistrations];
-      const shapes = chain.flatMap(({ references }) => references.map(resolveShape));
-      const hasUnsupportedInterceptor =
-        chain.some(({ problems }) => problems.length > 0) ||
-        shapes.some((shape) => shape === undefined);
+      const links = chain.flatMap(({ references }) => references.map(resolveLink));
 
-      if (hasUnsupportedInterceptor) {
+      if (chain.some(({ problems }) => problems.length > 0)) {
         return { wrappedResultTypeSource: UNRESOLVED_WRAPPED_RESULT_TYPE_SOURCE };
       }
 
-      const wrappedResultTypeSource = composeWrapperTypeSource(
-        shapes.filter((shape) => shape !== undefined),
-      );
-
-      return wrappedResultTypeSource === undefined ? undefined : { wrappedResultTypeSource };
+      return composeWrapperTypeSource(links);
     };
 
     const interceptors: ControllerInterceptors = { responseWrapperOf };

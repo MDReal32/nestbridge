@@ -8,6 +8,10 @@ export type {
   ControllerParameterDefinition,
   ParameterSourceKind,
 } from './controller-parameter-definition';
+export {
+  DECLARED_INTERCEPTOR_PREFIX,
+  declaredInterceptorReference,
+} from './declared-interceptor-reference';
 export type { ErrorResponseShapeDetection } from './error-response-shape-detection';
 export type { GlobalPrefix } from './global-prefix';
 export type { GlobalPrefixExclusion } from './global-prefix-exclusion';
@@ -15,6 +19,7 @@ export type { GraphqlOperationKind } from './graphql-operation-kind';
 export { GRAPHQL_OPERATION_DECORATOR_NAMES } from './graphql-operation-kind';
 export type { HttpMethod } from './http-method';
 export { HTTP_METHOD_DECORATOR_NAMES } from './http-method';
+export type { InterceptorDeclaration } from './interceptor-declaration';
 export type { MessageHandlerDefinition } from './message-handler-definition';
 export type { MessageKind } from './message-kind';
 export { MESSAGE_PATTERN_DECORATOR_NAMES } from './message-kind';

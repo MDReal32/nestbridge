@@ -4,6 +4,7 @@ import {
   applyApplicationRouting,
   type ControllerAnalysisOptions,
   type ControllerDefinition,
+  type InterceptorDeclaration,
   type NestBridgeDiagnostic,
 } from '@nestbridge/core';
 import { discoverFiles } from '../discovery';
@@ -13,6 +14,7 @@ export interface ControllerRegistryRefreshResult {
   controllers: ControllerDefinition[];
   diagnostics: NestBridgeDiagnostic[];
   interceptorFiles: string[];
+  interceptorDeclarations: InterceptorDeclaration[];
 }
 
 export interface ControllerRegistry {
@@ -40,6 +42,7 @@ export const createControllerRegistry = (
       controllers: analyzed,
       diagnostics,
       interceptorFiles,
+      interceptorDeclarations,
     } = analyzeControllers(files, { ...analysisOptions, bootstrapFilePath });
     const controllers = applyApplicationRouting(analyzed, routing);
 
@@ -47,7 +50,7 @@ export const createControllerRegistry = (
       controllersByFile.set(normalizePath(controller.sourceFile), controller);
     }
 
-    return { controllers, diagnostics, interceptorFiles };
+    return { controllers, diagnostics, interceptorFiles, interceptorDeclarations };
   };
 
   return {

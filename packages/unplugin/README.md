@@ -114,7 +114,9 @@ apps behaves like several single-app builds sharing one plugin.
    declarations, and an interceptor it cannot read is an
    `unsupported-interceptor` diagnostic;
    a registered `@Catch` exception filter is written to a fixed
-   `error-body.d.ts` file next to them. The prefix and versioning
+   `error-body.d.ts` file next to them, and the interceptor types declared in an
+   optional `nestbridge.d.ts` and `nestbridge-env.d.ts` at `root` are re-exported from `interceptors.d.ts`
+   in the same folder. The prefix and versioning
    are composed into each route's path with `applyApplicationRouting`, unless
    `globalPrefix`/`versioning` state them explicitly (or `false` ignores them),
    which replaces the detection and its diagnostics. Nothing is written when

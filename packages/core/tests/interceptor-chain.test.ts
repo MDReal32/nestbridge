@@ -116,18 +116,14 @@ describe('@UseInterceptors', () => {
     expect(wrapperOf(result, 'findOne')).toBeUndefined();
   });
 
-  it('reports an interceptor class that does not resolve to local source once', () => {
+  it('treats a class-level interceptor from a package as shape-neutral', () => {
     const result = analyzeWithBootstrap(
       'interceptors/use-interceptors/package-interceptor.controller.ts',
     );
 
-    expect(result.diagnostics).toHaveLength(1);
-    expect(result.diagnostics[0]).toMatchObject({
-      code: 'unsupported-interceptor',
-      controllerName: 'ClassSerializerInterceptor',
-    });
-    expect(wrapperOf(result, 'list')).toEqual(UNKNOWN_WRAPPER);
-    expect(wrapperOf(result, 'findOne')).toEqual(UNKNOWN_WRAPPER);
+    expect(result.diagnostics).toEqual([]);
+    expect(wrapperOf(result, 'list')).toBeUndefined();
+    expect(wrapperOf(result, 'findOne')).toBeUndefined();
   });
 
   it('ignores a UseInterceptors that is not imported from @nestjs/common', () => {

@@ -1,5 +1,13 @@
 # nestbridge
 
+## 3.1.0
+
+### Patch Changes
+
+- @nestbridge/vite@3.1.0
+  - @nestbridge/webpack@3.1.0
+  - @nestbridge/runtime@3.1.0
+
 ## 3.0.0
 
 ### Major Changes
