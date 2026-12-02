@@ -1,15 +1,18 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   type ApplicationRouting,
   detectErrorResponseShape,
   detectGlobalPrefix,
   detectVersioning,
+  INTERCEPTOR_DECLARATION_FILE_NAMES,
 } from '@nestbridge/core';
 import { generateControllerModule, generateResolverModule } from '../codegen';
 import {
+  interceptorsDeclarationPath,
   writeControllerDeclarations,
   writeErrorBodyDeclaration,
+  writeInterceptorsDeclaration,
   writeResolverDeclarations,
 } from '../declarations';
 import { discoverFiles, resolveBootstrapFile } from '../discovery';
@@ -42,8 +45,12 @@ export const createNestBridgeApp = (
     root,
     bundlerRoot: location.bundlerRoot,
   });
+  const interceptorDeclarationFilePaths = INTERCEPTOR_DECLARATION_FILE_NAMES.map((fileName) =>
+    normalizePath(join(root, fileName)),
+  );
   const controllerRegistry = createControllerRegistry(options.controllers, root, {
     messagePatterns: true,
+    interceptorDeclarationFilePaths,
   });
   const resolverRegistry = createResolverRegistry(options.resolvers, root);
   let bootstrapFilePath: string | undefined;
@@ -96,6 +103,7 @@ export const createNestBridgeApp = (
       controllers,
       diagnostics: controllerDiagnostics,
       interceptorFiles: analyzedInterceptorFiles,
+      interceptorDeclarations,
     } = controllerRegistry.refresh(routing, bootstrapFile);
     interceptorFiles = new Set(analyzedInterceptorFiles.map(normalizePath));
     const { resolvers, diagnostics: resolverDiagnostics } = resolverRegistry.refresh();
@@ -103,9 +111,15 @@ export const createNestBridgeApp = (
       ? controllerDiagnostics
       : controllerDiagnostics.filter(({ code }) => code !== 'unsupported-message-pattern');
 
-    writeControllerDeclarations(controllers, root, output.declarationDir);
+    writeControllerDeclarations(
+      controllers,
+      root,
+      output.declarationDir,
+      interceptorsDeclarationPath(output.declarationDir),
+    );
     writeResolverDeclarations(resolvers, root, output.declarationDir);
     writeErrorBodyDeclaration(output.declarationDir, errorResponseShape);
+    writeInterceptorsDeclaration(output.declarationDir, interceptorDeclarations);
 
     return {
       controllerCount: controllers.length,
@@ -145,6 +159,7 @@ export const createNestBridgeApp = (
   const supportFiles = () => [
     ...(bootstrapFilePath === undefined ? [] : [bootstrapFilePath]),
     ...interceptorFiles,
+    ...interceptorDeclarationFilePaths,
   ];
 
   const isAffectedBy = (changedFile: string) =>
@@ -152,6 +167,7 @@ export const createNestBridgeApp = (
     resolverRegistry.has(changedFile) ||
     changedFile === bootstrapFilePath ||
     interceptorFiles.has(changedFile) ||
+    interceptorDeclarationFilePaths.includes(changedFile) ||
     matchesPatterns(options.controllers, changedFile) ||
     matchesPatterns(options.resolvers, changedFile) ||
     isBootstrapFile(changedFile);

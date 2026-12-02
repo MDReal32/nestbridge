@@ -7,7 +7,8 @@ export type NestBridgeDiagnosticCode =
   | 'unsupported-global-prefix'
   | 'unsupported-versioning'
   | 'unsupported-message-pattern'
-  | 'unsupported-interceptor';
+  | 'unsupported-interceptor'
+  | 'invalid-interceptor-declaration';
 
 export interface NestBridgeDiagnostic {
   code: NestBridgeDiagnosticCode;

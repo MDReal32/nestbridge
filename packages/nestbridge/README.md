@@ -414,7 +414,8 @@ Each entry is a complete, independent app:
   each file's path relative to `root` — hence the `paths` entries above, where the
   packages are named `identity-server` and `store-server`. The `name` option
   only names the runtime service. The error body declaration lives in the same
-  folder: `error-body.d.ts`.
+  folder: `error-body.d.ts`, and `interceptors.d.ts` when the server has a
+  `nestbridge.d.ts` or `nestbridge-env.d.ts`.
 - **Clients share a server's folder.** The declarations depend only on the
   server, so any number of builds can use the same server, each with its own
   `name`, `messagePatterns` and `baseURL`, and each rewrites the same files.
@@ -1025,6 +1026,28 @@ your `useGlobalInterceptors` call runs.
 `@UseInterceptors` arguments are a class identifier or `new X()`. Classes are
 resolved relative to the file that references them.
 
+### Interceptors from packages
+
+An interceptor class imported from a package has no TypeScript source for
+NestBridge to read, so it is treated as not changing the response: it produces
+no diagnostic, adds nothing to the route's type, and the route keeps the type it
+would have without it. This covers `ClassSerializerInterceptor` and
+`CacheInterceptor` from Nest, and `ZodSerializerInterceptor` from `nestjs-zod`,
+in every registration form (`APP_INTERCEPTOR`, `useGlobalInterceptors(new X(...))`
+including constructor arguments, and `@UseInterceptors` on a class or a method).
+
+A class counts as coming from a package when its import resolves into a
+`node_modules` directory (symlinks followed), or to a declaration (`.d.ts`) or
+JavaScript file. A workspace library imported through a bare specifier that
+resolves to TypeScript source is still read like local code, and so is any
+local interceptor; an import that does not resolve at all is still reported.
+
+The trade-off is that a package interceptor that does change the response shape
+is not reflected in the types. For example, the schemas of nestjs-zod's
+`@ZodSerializerDto`, or `ClassSerializerInterceptor` combined with `@Exclude`
+or `@Expose`, can make the real response differ from the generated type. If a
+route needs the exact shape, declare it in [`nestbridge.d.ts`](#declaring-interceptor-types) (or `nestbridge-env.d.ts`).
+
 ### What an interceptor may contain
 
 An interceptor class is analyzed through its `intercept()` method:
@@ -1054,22 +1077,72 @@ so an interceptor that reshapes them is not reflected in their types.
 NestBridge never guesses. Anything it cannot read is reported as an
 `unsupported-interceptor` diagnostic, once per interceptor or registration
 rather than once per route, at the interceptor's `intercept()` method (or at
-the registration when the class cannot be found). The diagnostic says what was
+the registration when the class cannot be found). An interceptor declared in `nestbridge.d.ts` or `nestbridge-env.d.ts` is never reported. The diagnostic says what was
 found and what is expected. Examples are an operator other than `map`, `tap`,
 `timeout` and `finalize` (such as `retry` or `switchMap`), an operator that is
 not imported from `rxjs`, a `map` body that is not an object literal, a value
 whose type cannot be determined, an `intercept()` that returns before its last
-statement, an interceptor class from a package such as
-`ClassSerializerInterceptor`, a registration that is not `new X()`, and an
+statement, an interceptor class that cannot be found (a relative import of a
+file that does not exist), a registration that is not `new X()`, and an
 `APP_INTERCEPTOR` provider that uses `useFactory`, `useValue`, `useExisting` or
 a spread (only `useClass` is supported).
 
-JSON routes whose chain contains an unsupported interceptor are declared as
-`AbortablePromise<unknown>`, so a wrong shape never type-checks silently. A
-one-shot build fails on the diagnostic; in watch mode it is logged as a warning
-and the routes stay `unknown` until the interceptor is fixed. Editing an
+An unsupported interceptor contributes `unknown` to its route: whatever is inside
+it becomes `unknown`, and the interceptors outside it still apply. A route whose
+outermost interceptor is unsupported is declared as `AbortablePromise<unknown>`,
+so a wrong shape never type-checks silently, while a known wrapper around it
+keeps its fixed part: with a declared `TransformInterceptor` outside it (see
+below), the route is typed `{ data: unknown; meta: { version: number } }`. A registration NestBridge cannot place in the chain, such
+as an `APP_INTERCEPTOR` spread provider or a `@UseInterceptors` argument that is
+not a class or `new X()`, makes the whole route `unknown`. A one-shot build
+fails on the diagnostic; in watch mode it is logged as a warning and the routes
+keep their `unknown` part until the interceptor is fixed. Editing an
 interceptor file or the bootstrap file in watch mode regenerates the
 declarations.
+
+### Declaring interceptor types
+
+When NestBridge cannot read an interceptor, or reads it but cannot know what it
+really does (a package interceptor), you can state its response shape yourself.
+Create `nestbridge.d.ts` (or `nestbridge-env.d.ts`) at the server `root`, next to
+its `package.json`, and export one generic type alias per interceptor, named
+after the interceptor class:
+
+```ts
+export type ZodSerializerInterceptor<T> = T;
+export type TransformInterceptor<T> = { data: T; meta: { version: number } };
+export type HealthInterceptor = { ok: true };
+export type LegacyInterceptor<T> = unknown;
+```
+
+- `T` is the value coming from inside: the handler's awaited result, or the
+  output of the next interceptor inward. An alias with no type parameter is a
+  fixed shape that ignores its input and discards everything inside it.
+- An alias matches an interceptor by the class's exported name, so
+  `import { ZodSerializerInterceptor as Zod }` still matches
+  `ZodSerializerInterceptor`. A matching alias wins over everything else: local
+  analysis, the package rule and the unsupported diagnostic, so a declared
+  interceptor never produces a diagnostic.
+- Only exported `type` aliases with zero or one type parameter are allowed. An
+  exported alias with two or more type parameters, an exported interface, class,
+  enum, function or variable, `declare global` and `declare module` are reported
+  as `invalid-interceptor-declaration` diagnostics. The file may `import type`
+  helper types and keep non-exported helper aliases.
+- The two file names are fixed and equivalent, and they are read only from the
+  server `root`. Either one works, and both can be used together: the files are
+  read in the order `nestbridge.d.ts`, `nestbridge-env.d.ts`, and every file is
+  validated on its own. An alias name exported by both files is reported as an
+  `invalid-interceptor-declaration` at the second file and used from neither, so
+  that interceptor follows the normal rules. Without either file nothing
+  changes. Creating, editing or deleting one regenerates the declarations in
+  watch mode.
+
+NestBridge re-exports every alias from `<outputDir>/<package name>/interceptors.d.ts`
+(one `export type { ... } from` line per file that declares at least one alias,
+written only when there is one), and the generated
+controller declarations import the aliases they use from there, so the types
+are applied to each route with the same relative-path layout as the controllers
+themselves.
 
 ## Auto-detected exception filter error body
 

@@ -5,8 +5,14 @@ export {
   detectErrorResponseShape,
   detectGlobalPrefix,
   detectVersioning,
+  INTERCEPTOR_DECLARATION_FILE_NAMES,
 } from './analysis';
-export { generateControllerDeclaration, generateErrorBodyDeclaration } from './declarations';
+export type { ControllerDeclarationOptions } from './declarations';
+export {
+  generateControllerDeclaration,
+  generateErrorBodyDeclaration,
+  generateInterceptorsDeclaration,
+} from './declarations';
 export type { NestBridgeDiagnostic, NestBridgeDiagnosticCode } from './diagnostics';
 export { formatDiagnostic, NestBridgeDiagnosticError } from './diagnostics';
 export type {
@@ -22,6 +28,7 @@ export type {
   GlobalPrefixExclusion,
   GraphqlOperationKind,
   HttpMethod,
+  InterceptorDeclaration,
   MessageHandlerDefinition,
   MessageKind,
   MessagePattern,

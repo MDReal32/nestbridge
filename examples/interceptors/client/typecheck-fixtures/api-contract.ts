@@ -6,6 +6,11 @@ const all = await products.findAll();
 const _firstName: string | undefined = all.data[0]?.name;
 const _version: number = all.meta.version;
 
+const page = await products.findPage();
+const _pageNumber: number = page.data.page;
+const _pageFirstName: string | undefined = page.data.items[0]?.name;
+const _pageVersion: number = page.meta.version;
+
 const found = await products.findOne('1');
 const _foundPrice: number = found.data.value.priceCents;
 const _tookMs: number = found.data.tookMs;

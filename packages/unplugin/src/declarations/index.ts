@@ -4,4 +4,8 @@ export {
   errorBodyDeclarationPath,
   writeErrorBodyDeclaration,
 } from './write-error-body-declaration';
+export {
+  interceptorsDeclarationPath,
+  writeInterceptorsDeclaration,
+} from './write-interceptors-declaration';
 export { writeResolverDeclarations } from './write-resolver-declarations';

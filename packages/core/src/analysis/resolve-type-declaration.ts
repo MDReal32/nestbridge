@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { dirname, resolve as resolvePath } from 'node:path';
 import type { ClassDeclaration, SourceFile } from 'typescript/unstable/ast';
 import {
   isClassDeclaration,
@@ -9,7 +7,9 @@ import {
   isNamedImports,
   isStringLiteralLikeNode,
 } from 'typescript/unstable/ast';
+import type { ClassOrigin } from './class-origin';
 import { parseSourceFile } from './parse-source-file';
+import { resolveModuleOrigin } from './resolve-module-origin';
 
 export interface ResolvedTypeDeclaration {
   classDeclaration: ClassDeclaration;
@@ -42,20 +42,6 @@ const parseFile = (filePath: string): SourceFile => {
   const sourceFile = parseSourceFile(filePath);
   parsedFilesByPath.set(filePath, sourceFile);
   return sourceFile;
-};
-
-const resolveModuleFile = (
-  fromFilePath: string,
-  moduleSpecifierText: string,
-): string | undefined => {
-  if (!moduleSpecifierText.startsWith('.')) {
-    return undefined;
-  }
-
-  const base = resolvePath(dirname(fromFilePath), moduleSpecifierText);
-  const candidates = [`${base}.ts`, `${base}.tsx`, resolvePath(base, 'index.ts')];
-
-  return candidates.find((candidate) => existsSync(candidate));
 };
 
 const findExportedDeclaration = (
@@ -122,14 +108,40 @@ const findReExportSource = (sourceFile: SourceFile, name: string): string | unde
   return undefined;
 };
 
-export const resolveClassDeclaration = (
+const resolveImportedClassOrigin = (
+  name: string,
+  moduleSpecifierText: string,
+  fromFilePath: string,
+  visited: Set<string>,
+): ClassOrigin | undefined => {
+  const moduleOrigin = resolveModuleOrigin(fromFilePath, moduleSpecifierText);
+
+  if (moduleOrigin === undefined) {
+    return undefined;
+  }
+
+  if (moduleOrigin.kind === 'package') {
+    return { kind: 'package', moduleSpecifierText };
+  }
+
+  const origin = resolveOrigin(
+    name,
+    parseFile(moduleOrigin.filePath),
+    moduleOrigin.filePath,
+    visited,
+  );
+
+  return origin.kind === 'unresolved' ? undefined : origin;
+};
+
+const resolveOrigin = (
   name: string,
   fromSourceFile: SourceFile,
   fromFilePath: string,
-  visited: Set<string> = new Set(),
-): ResolvedTypeDeclaration | undefined => {
+  visited: Set<string>,
+): ClassOrigin => {
   if (visited.has(fromFilePath)) {
-    return undefined;
+    return { kind: 'unresolved' };
   }
 
   visited.add(fromFilePath);
@@ -137,39 +149,52 @@ export const resolveClassDeclaration = (
   const direct = findExportedDeclaration(fromSourceFile, name);
 
   if (direct !== undefined) {
-    return { classDeclaration: direct, sourceFile: fromSourceFile, filePath: fromFilePath };
+    return {
+      kind: 'source',
+      resolved: { classDeclaration: direct, sourceFile: fromSourceFile, filePath: fromFilePath },
+    };
   }
 
   const importSource = findImportSource(fromSourceFile, name);
+  const imported =
+    importSource === undefined
+      ? undefined
+      : resolveImportedClassOrigin(
+          importSource.importedName,
+          importSource.moduleSpecifierText,
+          fromFilePath,
+          visited,
+        );
 
-  if (importSource !== undefined) {
-    const resolvedPath = resolveModuleFile(fromFilePath, importSource.moduleSpecifierText);
-
-    if (resolvedPath !== undefined) {
-      const nextSourceFile = parseFile(resolvedPath);
-      const result = resolveClassDeclaration(
-        importSource.importedName,
-        nextSourceFile,
-        resolvedPath,
-        visited,
-      );
-
-      if (result !== undefined) {
-        return result;
-      }
-    }
+  if (imported !== undefined) {
+    return imported;
   }
 
   const reExportModuleSpecifierText = findReExportSource(fromSourceFile, name);
+  const reExported =
+    reExportModuleSpecifierText === undefined
+      ? undefined
+      : resolveImportedClassOrigin(name, reExportModuleSpecifierText, fromFilePath, visited);
 
-  if (reExportModuleSpecifierText !== undefined) {
-    const resolvedPath = resolveModuleFile(fromFilePath, reExportModuleSpecifierText);
+  return reExported ?? { kind: 'unresolved' };
+};
 
-    if (resolvedPath !== undefined) {
-      const nextSourceFile = parseFile(resolvedPath);
-      return resolveClassDeclaration(name, nextSourceFile, resolvedPath, visited);
-    }
-  }
+/**
+ * Follows imports and re-exports from `fromSourceFile` to where the class named `name` comes
+ * from: a TypeScript class declaration that can be read, a package that has no readable source,
+ * or nowhere (the import does not resolve, or the name is not declared there).
+ */
+export const resolveClassOrigin = (
+  name: string,
+  fromSourceFile: SourceFile,
+  fromFilePath: string,
+) => resolveOrigin(name, fromSourceFile, fromFilePath, new Set());
 
-  return undefined;
+export const resolveClassDeclaration = (
+  name: string,
+  fromSourceFile: SourceFile,
+  fromFilePath: string,
+) => {
+  const origin = resolveClassOrigin(name, fromSourceFile, fromFilePath);
+  return origin.kind === 'source' ? origin.resolved : undefined;
 };
