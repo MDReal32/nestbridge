@@ -1,5 +1,12 @@
 # @nestbridge/webpack
 
+## 3.1.0
+
+### Patch Changes
+
+- Updated dependencies [531bf3e]
+  - @nestbridge/unplugin@3.1.0
+
 ## 3.0.0
 
 ### Patch Changes
